@@ -88,7 +88,7 @@ export async function POST(request: Request) {
     },
     body: JSON.stringify({
       session: {
-        model: "gpt-live-1",
+        model: "gpt-live-1.1",
         instructions,
         ...(input.length ? { input } : {}),
         delegation: {
