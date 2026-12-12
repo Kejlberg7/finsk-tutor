@@ -1,0 +1,64 @@
+name: Checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npx --no-install tsc --noEmit
+      - run: npm test
+      - run: npm run build
+  attest:
+    needs: build
+    if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'wayline-coding-') && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - name: Report the exact agent revision to Wayline
+        env:
+          HEAD_REVISION: ${{ github.event.pull_request.head.sha }}
+          BASE_REVISION: ${{ github.event.pull_request.base.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+          CHECK_RESULT: ${{ needs.build.result }}
+        run: |
+          node --input-type=module <<'JS'
+          const endpoint = 'https://wayline-nine.vercel.app/api/repository-release-check';
+          const identity = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          identity.searchParams.set('audience', endpoint);
+          const token = await fetch(identity, {
+            headers: { authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
+            signal: AbortSignal.timeout(10000),
+          });
+          if (!token.ok) throw new Error('GitHub Actions identity unavailable.');
+          const { value } = await token.json();
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const response = await fetch(endpoint, {
+              method: 'POST', signal: AbortSignal.timeout(12000),
+              headers: { authorization: 'Bearer ' + value, 'content-type': 'application/json' },
+              body: JSON.stringify({ head: process.env.HEAD_REVISION, base: process.env.BASE_REVISION,
+                branch: process.env.HEAD_REF, result: process.env.CHECK_RESULT }),
+            });
+            if (response.ok) break;
+            if (attempt === 2 || response.status < 500) throw new Error('Wayline did not accept the check receipt (' + response.status + ').');
+            await new Promise(resolve => setTimeout(resolve, 2000));
+          }
+          JS
