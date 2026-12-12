@@ -170,3 +170,10 @@ Wayline-samtale. Wayline styrer sin egen tekst- eller stemmesamtale.
 Korte øvelser bruger tutorens repetitionsliste og gemmer verificerede svar i
 den almindelige øvehistorik. Selvstændig genkaldelse og eftersigelse følger den
 eksisterende recall-v2-regel. Samtaleminutter afregnes og vises i Wayline.
+
+Den flydende tutoroplevelse i Wayline bruger `POST /api/assistant/conversation`
+med `WAYLINE_FINNISH_CONVERSATION_SECRET` på begge Vercel-projekter. API'et
+genbruger tutorens samtaleinstruktioner, øvehistorik og vurdering. Kun samtalen
+mellem Waylines eksplicitte start-, pause- og genoptagelseskommandoer sendes
+til læringshistorikken. En afbrudt session kan fortsættes med seneste gensidige
+replikker og det gemte læringsforløb.

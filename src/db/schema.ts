@@ -78,6 +78,7 @@ export const practiceSessions = pgTable("practice_sessions", {
   voiceSeconds: integer("voice_seconds").notNull().default(0),
   closeReason: text("close_reason"),
   closeConfirmed: integer("close_confirmed").notNull().default(0),
+  waylineAnalysisUntil: timestamp("wayline_analysis_until", { withTimezone: true }),
 });
 
 export const sessionDiagnostics = pgTable("session_diagnostics", {
@@ -137,4 +138,10 @@ export const waylineLessonRequests = pgTable("wayline_lesson_requests", {
   action: text("action").notNull(),
   revision: integer("revision").notNull(),
   feedback: text("feedback"),
+});
+
+export const waylineConversation = pgTable("wayline_conversation", {
+  id: integer("id").primaryKey(),
+  revision: integer("revision").notNull().default(0),
+  state: jsonb("state").$type<import("@/lib/wayline-conversation-domain").ConversationState>(),
 });

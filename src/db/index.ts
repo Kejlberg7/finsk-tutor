@@ -114,6 +114,7 @@ async function createSchema(): Promise<void> {
   await sqlClient.unsafe(`ALTER TABLE practice_sessions ADD COLUMN IF NOT EXISTS voice_seconds integer NOT NULL DEFAULT 0`);
   await sqlClient.unsafe(`ALTER TABLE practice_sessions ADD COLUMN IF NOT EXISTS close_reason text`);
   await sqlClient.unsafe(`ALTER TABLE practice_sessions ADD COLUMN IF NOT EXISTS close_confirmed integer NOT NULL DEFAULT 0`);
+  await sqlClient.unsafe(`ALTER TABLE practice_sessions ADD COLUMN IF NOT EXISTS wayline_analysis_until timestamptz`);
   await sqlClient.unsafe(`
     CREATE TABLE IF NOT EXISTS session_diagnostics (
       id text PRIMARY KEY,
@@ -176,5 +177,8 @@ async function createSchema(): Promise<void> {
   )`);
   await sqlClient.unsafe(`CREATE TABLE IF NOT EXISTS wayline_lesson_requests (
     id text PRIMARY KEY, scope text NOT NULL, action text NOT NULL, revision integer NOT NULL, feedback text
+  )`);
+  await sqlClient.unsafe(`CREATE TABLE IF NOT EXISTS wayline_conversation (
+    id integer PRIMARY KEY, revision integer NOT NULL DEFAULT 0, state jsonb
   )`);
 }

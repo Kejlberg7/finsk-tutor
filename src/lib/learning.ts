@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { ensureDatabaseSchema, getDatabase, isDatabaseConfigured } from "@/db";
 import { apiUsageEvents, expressionAttempts, grammarSkills, learnerProfile, practiceItems, practiceSessions, vocabulary } from "@/db/schema";
 import { WAYLINE_PRACTICE } from "./wayline-lesson-domain";
@@ -310,6 +310,36 @@ export async function completePracticeSession(id: number, fragments: TranscriptL
       .where(eq(practiceSessions.id, id));
     throw error;
   }
+}
+
+/** Score the sealed portion with the same recall-v2 policy as standalone lessons. */
+export async function scoreWaylineConversation(id: number, sealedCount: number, finished: boolean) {
+  const db = getDatabase();
+  const now = new Date();
+  const lease = new Date(now.getTime() + 65000);
+  const [row] = await db.update(practiceSessions).set({ waylineAnalysisUntil: lease })
+    .where(and(eq(practiceSessions.id, id), eq(practiceSessions.kind, WAYLINE_PRACTICE),
+      or(isNull(practiceSessions.waylineAnalysisUntil), lte(practiceSessions.waylineAnalysisUntil, now)))).returning();
+  if (!row) return;
+  const transcript = Array.isArray(row.transcript) ? (row.transcript as TranscriptLine[]).slice(0, sealedCount) : [];
+  const from = row.progressCursor;
+  const to = transcript.length;
+  const finalize = finished && row.status === "completed" && row.summary === null;
+  if (!to || (from >= to && !finalize)) {
+    await db.update(practiceSessions).set({ waylineAnalysisUntil: null })
+      .where(and(eq(practiceSessions.id, id), eq(practiceSessions.waylineAnalysisUntil, lease)));
+    return;
+  }
+  const review = await analyseTranscript(transcript, await getLearningSnapshot(), transcript.slice(from), id, { from, to });
+  await db.transaction(async (tx) => {
+    const [locked] = await tx.select({ progressCursor: practiceSessions.progressCursor, summary: practiceSessions.summary,
+      lease: practiceSessions.waylineAnalysisUntil }).from(practiceSessions).where(eq(practiceSessions.id, id)).for("update");
+    if (locked.lease?.getTime() !== lease.getTime() || locked.progressCursor !== from || (finalize && locked.summary !== null)) return;
+    await applyReview(review, finalize, tx, id, to);
+    await tx.update(practiceSessions).set({
+      progressCursor: to, waylineAnalysisUntil: null, ...(finalize && { summary: review.summary, recap: review.recap }),
+    }).where(eq(practiceSessions.id, id));
+  });
 }
 
 async function assessA1Transcript(transcript: TranscriptLine[], sessionId: number): Promise<A1Assessment> {
