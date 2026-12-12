@@ -159,3 +159,14 @@ Gamle samtaler får ikke en afslutningsårsag med tilbagevirkende kraft. Hvis
 browseren lukkes brat, kan den sidste hændelse mangle; seneste livstegn og
 forbindelsestilstand gør stadig forløbet nemmere at rekonstruere. Diagnostik
 kan heller ikke afsløre OpenAI-sikkerhedsfilterets interne begrundelse.
+
+## Finskøvelser i Wayline
+
+Wayline bruger `POST /api/assistant/lesson` med en separat
+`WAYLINE_FINNISH_LESSON_SECRET` (64 hextegn) på begge servere. Tutorens database
+gemmer den aktuelle øvelse og dens placering, så den kan genoptages fra en ny
+Wayline-samtale. Wayline styrer sin egen tekst- eller stemmesamtale.
+
+Korte øvelser bruger tutorens repetitionsliste og gemmer verificerede svar i
+den almindelige øvehistorik. Selvstændig genkaldelse og eftersigelse følger den
+eksisterende recall-v2-regel. Samtaleminutter afregnes og vises i Wayline.

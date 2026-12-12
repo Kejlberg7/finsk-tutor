@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, count, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { ensureDatabaseSchema, getDatabase, isDatabaseConfigured } from "@/db";
 import { apiUsageEvents, expressionAttempts, grammarSkills, learnerProfile, practiceItems, practiceSessions, vocabulary } from "@/db/schema";
+import { WAYLINE_PRACTICE } from "./wayline-lesson-domain";
 import { buildLiveInstructions, buildTutorBackendInstructions } from "./tutor-prompts";
 import { collectTranscriptFeedback, saveFeedbackNote } from "./feedback-notes";
 import type { LearningSnapshot, SessionRecap, TranscriptLine } from "@/lib/learning-types";
@@ -106,10 +107,10 @@ export async function getLearningSnapshot(): Promise<LearningSnapshot> {
       db.select().from(expressionAttempts),
       db.select({ value: count() }).from(practiceSessions)
         .where(eq(practiceSessions.status, "completed")),
-      db.select({ value: sql<string>`COALESCE(SUM(CASE WHEN ${practiceSessions.voiceSeconds} > 0 THEN ${practiceSessions.voiceSeconds} ELSE FLOOR(GREATEST(0, EXTRACT(EPOCH FROM (${practiceSessions.endedAt} - ${practiceSessions.startedAt})))) END), 0)` })
+      db.select({ value: sql<string>`COALESCE(SUM(CASE WHEN ${practiceSessions.kind} = ${WAYLINE_PRACTICE} OR ${practiceSessions.voiceSeconds} > 0 THEN ${practiceSessions.voiceSeconds} ELSE FLOOR(GREATEST(0, EXTRACT(EPOCH FROM (${practiceSessions.endedAt} - ${practiceSessions.startedAt})))) END), 0)` })
         .from(practiceSessions)
         .where(and(isNotNull(practiceSessions.endedAt), isNotNull(practiceSessions.transcript))),
-      db.select({ value: sql<string>`COALESCE(SUM(CASE WHEN ${practiceSessions.voiceSeconds} > 0 THEN ${practiceSessions.voiceSeconds} ELSE GREATEST(0, EXTRACT(EPOCH FROM (${practiceSessions.endedAt} - ${practiceSessions.startedAt}))) END), 0)` })
+      db.select({ value: sql<string>`COALESCE(SUM(CASE WHEN ${practiceSessions.kind} = ${WAYLINE_PRACTICE} OR ${practiceSessions.voiceSeconds} > 0 THEN ${practiceSessions.voiceSeconds} ELSE GREATEST(0, EXTRACT(EPOCH FROM (${practiceSessions.endedAt} - ${practiceSessions.startedAt}))) END), 0)` })
         .from(practiceSessions)
         .where(isNotNull(practiceSessions.endedAt)),
       db.select({ value: sql<string>`COALESCE(SUM(${apiUsageEvents.estimatedCostUsd}), 0)` }).from(apiUsageEvents),
@@ -212,7 +213,7 @@ export async function checkpointPracticeSession(id: number, fragments: Transcrip
   const rows = await db.select({ status: practiceSessions.status, progressCursor: practiceSessions.progressCursor, kind: practiceSessions.kind })
     .from(practiceSessions).where(eq(practiceSessions.id, id)).limit(1);
   const session = rows[0];
-  if (!session) throw new Error("Samtalen findes ikke.");
+  if (!session || session.kind === WAYLINE_PRACTICE) throw new Error("Samtalen findes ikke.");
   const noChange = async () => ({
     learning: await getLearningSnapshot(),
     progressCursor: session.progressCursor,
@@ -258,7 +259,7 @@ export async function completePracticeSession(id: number, fragments: TranscriptL
   const rows = await db.select({ status: practiceSessions.status, progressCursor: practiceSessions.progressCursor, kind: practiceSessions.kind })
     .from(practiceSessions).where(eq(practiceSessions.id, id)).limit(1);
   const session = rows[0];
-  if (!session) throw new Error("Samtalen findes ikke.");
+  if (!session || session.kind === WAYLINE_PRACTICE) throw new Error("Samtalen findes ikke.");
   if (session.status === "completed") return getLearningSnapshot();
   const cleanTranscript = compactTranscript(fragments);
   const freshTranscript = compactTranscript(fragments.slice(session.progressCursor));

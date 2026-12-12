@@ -124,3 +124,17 @@ export const practiceItems = pgTable("practice_items", {
   evidence: text("evidence"),
   occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [uniqueIndex("practice_items_segment_unique").on(table.sessionId, table.segmentEnd, table.finnish)]);
+
+export const waylineLesson = pgTable("wayline_lesson", {
+  id: integer("id").primaryKey(),
+  revision: integer("revision").notNull().default(0),
+  state: jsonb("state").$type<import("@/lib/wayline-lesson-domain").LessonState>(),
+});
+
+export const waylineLessonRequests = pgTable("wayline_lesson_requests", {
+  id: text("id").primaryKey(),
+  scope: text("scope").notNull(),
+  action: text("action").notNull(),
+  revision: integer("revision").notNull(),
+  feedback: text("feedback"),
+});

@@ -1,3 +1,4 @@
+import { practiceDurationSeconds } from "@/lib/wayline-lesson-domain";
 import "server-only";
 import { asc, desc, isNotNull, and, sql } from "drizzle-orm";
 import { ensureDatabaseSchema, getDatabase, isDatabaseConfigured } from "@/db";
@@ -45,9 +46,7 @@ export async function getStatsData() {
     ]);
     const backendCost = new Map(usageRows.map((row) => [row.sessionId, Number(row.cost)]));
     const sessions: PracticeStat[] = rows.map((row) => {
-      const durationSeconds = row.voiceSeconds > 0
-        ? row.voiceSeconds
-        : Math.max(0, Math.floor(((row.endedAt?.getTime() ?? row.startedAt.getTime()) - row.startedAt.getTime()) / 1_000));
+      const durationSeconds = practiceDurationSeconds(row);
       return {
         id: row.id,
         kind: row.kind === "a1_test" ? "a1_test" : "practice",

@@ -171,4 +171,10 @@ async function createSchema(): Promise<void> {
   )`);
   await sqlClient.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS expression_attempts_turn_unique ON expression_attempts (session_id, answer_index, finnish)`);
   await sqlClient.unsafe(`CREATE INDEX IF NOT EXISTS expression_attempts_finnish_idx ON expression_attempts (finnish, occurred_at)`);
+  await sqlClient.unsafe(`CREATE TABLE IF NOT EXISTS wayline_lesson (
+    id integer PRIMARY KEY, revision integer NOT NULL DEFAULT 0, state jsonb
+  )`);
+  await sqlClient.unsafe(`CREATE TABLE IF NOT EXISTS wayline_lesson_requests (
+    id text PRIMARY KEY, scope text NOT NULL, action text NOT NULL, revision integer NOT NULL, feedback text
+  )`);
 }

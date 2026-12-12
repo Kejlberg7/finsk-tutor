@@ -1,3 +1,4 @@
+import { practiceDurationSeconds } from "@/lib/wayline-lesson-domain";
 import { desc, inArray, isNotNull } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { ensureDatabaseSchema, getDatabase, isDatabaseConfigured } from "@/db";
@@ -63,9 +64,7 @@ export async function GET(request: Request) {
     }
 
     const sessions: RecentSession[] = rows.map((row) => {
-      const durationSeconds = row.voiceSeconds || Math.max(0, Math.floor(
-        ((row.endedAt?.getTime() ?? Date.now()) - row.startedAt.getTime()) / 1_000,
-      ));
+      const durationSeconds = practiceDurationSeconds(row);
       return {
         id: row.id,
         liveSessionId: row.liveSessionId,
