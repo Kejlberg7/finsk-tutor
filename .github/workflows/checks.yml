@@ -12,6 +12,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      failure_diagnosis: ${{ steps.project_checks.outputs.diagnosis }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -22,10 +24,40 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run lint
-      - run: npx --no-install tsc --noEmit
-      - run: npm test
-      - run: npm run build
+      - name: Run project checks
+        id: project_checks
+        shell: bash
+        run: |
+          logs=$(mktemp -d)
+          failed=()
+          check() {
+            local stage=$1
+            shift
+            if ! "$@" 2>&1 | tee "$logs/$stage.txt"; then
+              failed+=("$stage")
+              { grep -E -i -A 4 -B 1 '(^[[:space:]]*not ok|error|failed|unexpected)' "$logs/$stage.txt" || true; } | tail -c 6000 > "$logs/$stage.errors"
+              tail -c 2000 "$logs/$stage.txt" > "$logs/$stage.tail"
+            fi
+          }
+          check lint npm run lint
+          check typecheck npx --no-install tsc --noEmit
+          check test npm test
+          check build npm run build
+          if (( ${#failed[@]} == 0 )); then exit 0; fi
+          node --input-type=module - "$logs" "${failed[@]}" <<'JS'
+          import { appendFileSync, readFileSync } from 'node:fs';
+          const [, , path, ...steps] = process.argv;
+          const excerpt = steps.map(step => {
+            const errors = readFileSync(`${path}/${step}.errors`, 'utf8').trim();
+            const clean = (errors || readFileSync(`${path}/${step}.tail`, 'utf8'))
+              .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+              .replace(/[\x00-\x09\x0b-\x1f\x7f]/g, '')
+              .replace(/\b(?:github_pat_[\w_]{20,}|gh[pousr]_[A-Za-z0-9_]{20,}|sk-[\w-]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16})\b/g, '[redacted]');
+            return `${step}\n${clean.trim().slice(-Math.floor(3700 / steps.length))}`;
+          }).join('\n\n');
+          appendFileSync(process.env.GITHUB_OUTPUT, `diagnosis=${JSON.stringify({ steps, excerpt })}\n`);
+          JS
+          exit 1
   attest:
     needs: build
     if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'wayline-coding-') && github.base_ref == 'main'
@@ -39,6 +71,7 @@ jobs:
           BASE_REVISION: ${{ github.event.pull_request.base.sha }}
           HEAD_REF: ${{ github.head_ref }}
           CHECK_RESULT: ${{ needs.build.result }}
+          CHECK_DIAGNOSIS: ${{ needs.build.outputs.failure_diagnosis }}
         run: |
           node --input-type=module <<'JS'
           const endpoint = 'https://wayline-nine.vercel.app/api/repository-release-check';
@@ -50,12 +83,16 @@ jobs:
           });
           if (!token.ok) throw new Error('GitHub Actions identity unavailable.');
           const { value } = await token.json();
+          let diagnosis;
+          if (process.env.CHECK_RESULT === 'failure' && process.env.CHECK_DIAGNOSIS) {
+            try { diagnosis = JSON.parse(process.env.CHECK_DIAGNOSIS); } catch { /* Report the check even without diagnostics. */ }
+          }
           for (let attempt = 0; attempt < 3; attempt++) {
             const response = await fetch(endpoint, {
               method: 'POST', signal: AbortSignal.timeout(12000),
               headers: { authorization: 'Bearer ' + value, 'content-type': 'application/json' },
               body: JSON.stringify({ head: process.env.HEAD_REVISION, base: process.env.BASE_REVISION,
-                branch: process.env.HEAD_REF, result: process.env.CHECK_RESULT }),
+                branch: process.env.HEAD_REF, result: process.env.CHECK_RESULT, ...(diagnosis ? { diagnosis } : {}) }),
             });
             if (response.ok) break;
             if (attempt === 2 || response.status < 500) throw new Error('Wayline did not accept the check receipt (' + response.status + ').');
